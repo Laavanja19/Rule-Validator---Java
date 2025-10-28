@@ -215,30 +215,88 @@ public class MetaPredicate {
 
             if (expression.matches(pathsOnBothSides)) {
                 System.out.println("Skipped substitution since both sides are JSONPaths : " + expression);
+                Pattern pattern = Pattern.compile("(\\$+(?:\\.?[A-Za-z0-9_\\[\\]'\".]+)+)\\s*(===|!==|==|!=|>=|<=|>|<)\\s*(\\$+(?:\\.?[A-Za-z0-9_\\[\\]'\".]+)+)");
+                Matcher matcher = pattern.matcher(expression);
+
+                if (matcher.find()) {
+                    String leftPath = matcher.group(1).trim();
+                    String operator = matcher.group(2).trim();
+                    String rightPath = matcher.group(3).trim();
+
+                    Object leftVal = JsonPath.parse(root).read(leftPath);
+                    Object rightVal = JsonPath.parse(root).read(rightPath);
+
+                    String newLeftPath = "\"" + TraversalProperties.getPath(leftVal) + "\"";
+                    String newRightPath = "\"" + TraversalProperties.getPath(rightVal) + "\"";
+
+                    System.out.println("Left Path: " + newLeftPath);
+                    System.out.println("Right Path: " + newRightPath);
+                    expression = expression.replace(leftPath, newLeftPath);
+                    expression = expression.replace(rightPath, newRightPath);
+                    System.out.println(expression);
+                }
                 return expression;
             }
             Pattern pattern = Pattern.compile("\\$+(?:\\.?[a-zA-Z0-9_\\[\\]'\".]+)+");
             Matcher matcher = pattern.matcher(expression);
 
+            StringBuffer sb = new StringBuffer();
             while (matcher.find()) {
                 String jsonPath = matcher.group().trim();
                 Configuration config = Configuration.builder().options().build();
-                Object nodeValue = JsonPath.using(config).parse(root).read(jsonPath);
+                Object nodeValue;
+                try {
+                    nodeValue = JsonPath.using(config).parse(root).read(jsonPath);
+                } catch (Exception e) {
+                    nodeValue = null;
+                }
 
                 Object finalValue = nodeValue;
-                String replacement;
-                if (finalValue instanceof String) {
-                    replacement = "\"" + finalValue + "\"";
-                } else {
-                    replacement = String.valueOf(finalValue);
+                if (finalValue instanceof List) {
+                    List<?> list = (List<?>) finalValue;
+                    if (list.size() == 1) {
+                        Object single = list.get(0);
+                        if (single instanceof Map && ((Map<?, ?>) single).size() == 1 && ((Map<?, ?>) single).containsKey("value")) {
+                            finalValue = ((Map<?, ?>) single).get("value");
+                        } else {
+                            finalValue = single;
+                        }
+                    }
                 }
-                expression = expression.replace(jsonPath, replacement);
+                int endIdx = matcher.end();
+                String afterPath = expression.substring(endIdx);
+
+                boolean hasComparisonAfter = afterPath.matches("\\s*(===|!==|==|!=|>=|<=|>|<).*");
+                String replacement;
+                if (!hasComparisonAfter) {
+                    replacement = String.valueOf(isTruthy(finalValue));
+                } else {
+                    try {
+                        Integer.parseInt(String.valueOf(finalValue));
+                        replacement = String.valueOf(finalValue);
+                    } catch (Exception e1) {
+                        try {
+                            Double.parseDouble(String.valueOf(finalValue));
+                            replacement = String.valueOf(finalValue);
+                        } catch (Exception e2) {
+                            replacement = "\"" + String.valueOf(finalValue) + "\"";
+                        }
+                    }
+                }
+
+                matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
             }
+            matcher.appendTail(sb);
+            expression = sb.toString();
             return expression;
         }
 
 
-        //Using Jexl Evaluator
+
+
+
+
+            //Using Jexl Evaluator
         public static Object evaluatedResulting(String reducedExpression,Object currentNode) {
             JexlEngine jexl  = new JexlBuilder().create();
             JexlContext context = new MapContext();

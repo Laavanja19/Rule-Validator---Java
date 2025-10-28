@@ -51,9 +51,6 @@ public class Document {
                 if (parentNode instanceof List) {
                     return ((List<?>) parentNode).size();
                 }
-//                } else if (parentNode instanceof Map) {
-//                    return ((Map<?, ?>) parentNode).size();
-//                }
                else if(currentNode instanceof TraversalProperties.StringWrapper) {
                     return ((TraversalProperties.StringWrapper) currentNode).value.length();
                 } else {
@@ -73,16 +70,6 @@ public class Document {
             default:
                 return null;
         }
-    }
-
-    public static Object getCurrent(Object node, String field) {
-        if (node instanceof Map) {
-            Map<?, ?> map = (Map<?, ?>) node;
-            if (map.containsKey(field)) {
-                return map.get(field);
-            }
-        }
-        return field;
     }
 
     public static String getPropertyName(Object node) {
@@ -119,9 +106,7 @@ public class Document {
                 "@root",
                 "@parentProperty",
                 "^",
-                "~",
-                "@number",
-                "@match"
+                "~"
         };
 
         for (String pattern : unsupportedFeatures) {

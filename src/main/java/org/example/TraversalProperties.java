@@ -28,14 +28,14 @@ public class TraversalProperties {
         }
         if (current instanceof Map) {
             for (Map.Entry<?, ?> entry: ((Map<?, ?>) current).entrySet()) {
-                Object value = wrapObjects(entry.getValue());
-                //((Map<Object,Object>) current).put(entry.getKey(),value);
+                Object value = wrapPrint(entry.getValue());
+                ((Map<Object,Object>) current).put(entry.getKey(),value);
                 generateParentChildMap(value,current);
             }
         } else if (current instanceof List) {
             List<?> list = (List<?>) current;
             for (int i = 0; i < list.size(); i++) {
-                Object item = wrapObjects(list.get(i));
+                Object item = wrapPrint(list.get(i));
                 ((List<Object>) list).set(i,item);
                 generateParentChildMap(item, current);
             }
@@ -63,10 +63,12 @@ public class TraversalProperties {
 
     public static Object wrapPrint(Object node) {
         if (node instanceof String) {
-            return new StringWrapper((String) node);
+            return new TraversalProperties.StringWrapper((String) node);
         } else if (node instanceof Number) {
             return new TraversalProperties.NumberWrapper((Number) node);
-        } else if (node instanceof Map) {
+        } else if(node instanceof Boolean) {
+            return new TraversalProperties.BooleanWrapper((Boolean) node);
+        }else if (node instanceof Map) {
             Map<Object, Object> map = (Map<Object, Object>) node;
             for (Map.Entry<Object, Object> entry : map.entrySet()) {
                 entry.setValue(wrapPrint(entry.getValue()));
@@ -81,16 +83,6 @@ public class TraversalProperties {
         } else {
             return node;
         }
-//        if (value instanceof String) {
-//            return new StringWrapper((String) value);
-//        }
-//        else if(value instanceof Number) {
-//            return new NumberWrapper((Number) value);
-//        }
-//        else if(value instanceof Boolean) {
-//            return new BooleanWrapper((Boolean) value);
-//        }
-//        return value;
     }
 
     public static Object getParent(Object currentNode) {
@@ -105,7 +97,7 @@ public class TraversalProperties {
             this.value = value;
         }
         @Override
-        public String toString(){
+        public String toString() {
             return value;
         }
     }
@@ -132,16 +124,16 @@ public class TraversalProperties {
         }
     }
 
-    public static Object wrapObjects(Object value) {
-        if(value instanceof String) {
-            return new StringWrapper((String) value);
-        }
-        else if(value instanceof Number) {
-            return new NumberWrapper((Number) value);
-        }
-        else if(value instanceof Boolean) {
-            return new BooleanWrapper((Boolean) value);
-        }
-        return value;
-    }
+//    public static Object wrapObjects(Object value) {
+//        if(value instanceof String) {
+//            return new StringWrapper((String) value);
+//        }
+//        else if(value instanceof Number) {
+//            return new NumberWrapper((Number) value);
+//        }
+//        else if(value instanceof Boolean) {
+//            return new BooleanWrapper((Boolean) value);
+//        }
+//        return value;
+//    }
 }

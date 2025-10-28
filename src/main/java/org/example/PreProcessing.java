@@ -16,10 +16,17 @@ public class PreProcessing {
     static List<String> expandedArray = new ArrayList<>();
     static List<PredicateBoundary> boundaries = new ArrayList<>();
     static Configuration config = Configuration.builder().options(Option.AS_PATH_LIST).build();
-    static boolean isExpanded = false;
 
     public static List<PredicateBoundary> getAdvancedPredicateBoundaries(String expr) {
         Stack<Integer> stack = new Stack<>();
+
+        for (String fn : FunctionHandler.advancedFunctions) {
+            int index = expr.indexOf(fn);
+            while (index != -1) {
+                boundaries.add(new PredicateBoundary(index, index + fn.length() - 1, fn));
+                index = expr.indexOf(fn, index + fn.length());
+            }
+        }
         int start = -1;
 
         for (int i = 0; i < expr.length(); i++) {
@@ -45,7 +52,10 @@ public class PreProcessing {
                 }
             } else if(c == '^') {
                 start = i;
-                boundaries.add(new PredicateBoundary(start,i,"^"));
+                boundaries.add(new PredicateBoundary(start,i+1,"^"));
+            }else if(c == '~') {
+                start = i;
+                boundaries.add(new PredicateBoundary(start,i+1,"~"));
             }
         }
         if (!stack.isEmpty()) {
@@ -59,8 +69,12 @@ public class PreProcessing {
     public static List<String> getPathsBeforeFiltering(String jsonPathExpression, Object root) {
         List<String> paths = List.of();
         List<String> filteredPaths = new ArrayList<>(List.of());
-        Configuration config = Configuration.builder().options(Option.AS_PATH_LIST).build();
-        paths = JsonPath.using(config).parse(root).read(jsonPathExpression);
+        if(jsonPathExpression.equals("$..")) {
+            paths = JsonPath.using(config).parse(root).read("$..*");
+        } else {
+            paths = JsonPath.using(config).parse(root).read(jsonPathExpression);
+        }
+
         for (String path : paths) {
             Object node = JsonPath.parse(root).read(path);
             if (node instanceof TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
@@ -75,24 +89,40 @@ public class PreProcessing {
         return filteredPaths;
     }
 
-    public static List<String> expandPaths(Object root, List<String> paths) {
+    public static List<String> expandPaths(String jsonPathExpression,Object root, List<String> paths) {
         expanded = new ArrayList<>();
         expandedArray = new ArrayList<>();
         for (Object pathObj : paths) {
             String path = (String) pathObj;
 
             Object node = JsonPath.parse(root).read(path);
-            if (node instanceof Map<?, ?> mapNode) {
-                for (Map.Entry<?, ?> entry : mapNode.entrySet()) {
-                    Object key = entry.getKey();
-                    Object value = entry.getValue();
-                    String childPath = path + "['" + key + "']";
-                    expanded.add(childPath);
-                    expandedArray.add(childPath);
-                    System.out.println("Expanded Path : " + childPath);
+            if(jsonPathExpression.equals("$..*")) {
+                expanded.add(path);
+                if (node instanceof Map<?, ?> mapNode) {
+                    for (Map.Entry<?, ?> entry : mapNode.entrySet()) {
+                        Object key = entry.getKey();
+                        Object value = entry.getValue();
+                        String childPath = path + "['" + key + "']";
+                        expanded.add(childPath);
+                        expandedArray.add(childPath);
+                        System.out.println("Expanded Path : " + childPath);
+                    }
+                } else {
+                    expanded.add(path);
                 }
             } else {
-                expanded.add(path);
+                if (node instanceof Map<?, ?> mapNode) {
+                    for (Map.Entry<?, ?> entry : mapNode.entrySet()) {
+                        Object key = entry.getKey();
+                        Object value = entry.getValue();
+                        String childPath = path + "['" + key + "']";
+                        expanded.add(childPath);
+                        expandedArray.add(childPath);
+                        System.out.println("Expanded Path : " + childPath);
+                    }
+                } else {
+                    expanded.add(path);
+                }
             }
         }
         return expanded;
@@ -164,18 +194,21 @@ public class PreProcessing {
         return arrayResults;
     }
 
-    public static List<String> applyIntermediatePath(List<String> intermediateResults,String remainingString,List<String> filteredResults) {
+    public static List<String> applyIntermediatePath(Object root, List<String> intermediateResults, String remainingString, List<String> filteredResults) {
         if (!remainingString.isEmpty()) {
             try {
                 System.out.println("Intermediate path to apply: " + remainingString);
                 String normalizedPath = remainingString.startsWith("$") ? remainingString : "$" + remainingString;
 
-                Object midResult = JsonPath.using(config)
-                        .parse(intermediateResults)
-                        .read(normalizedPath);
+                for (String path : intermediateResults) {
+                    Object midNode = JsonPath.parse(root).read(path);
+                    List<String> midPaths = JsonPath.using(config).parse(midNode).read(normalizedPath);
 
-
-                filteredResults.add((String) midResult);
+                    for (String subPath : midPaths) {
+                        String combined = combinePathsOfIntermediateReslults(path, subPath);
+                        filteredResults.add(combined);
+                    }
+                }
 
             } catch (Exception e) {
                 System.out.println("Error applying intermediate path: " + e.getMessage());
@@ -186,6 +219,49 @@ public class PreProcessing {
         return filteredResults;
     }
 
+    public static String combinePathsOfIntermediateReslults(String base, String relative) {
+        String cleaned = relative.replaceFirst("^\\$\\.?","");
+        if (base.endsWith("]")) {
+            return base  + cleaned;
+        } else {
+            return base + "['" + cleaned + "']";
+        }
+    }
+
+    public static void handleMatchFunction(String expr, Object currentNode, List<String> filteredResults) {
+        Pattern pattern = Pattern.compile("((?:@[a-zA-Z0-9_\\.]*|[a-zA-Z0-9_\\.]+))\\.match\\(/(.*?)/([a-z]*)\\)");
+        Matcher matcher = pattern.matcher(expr);
+
+        if (matcher.find()) {
+            String valueExpr = matcher.group(1);
+            String regex = matcher.group(2);
+            String flags = matcher.group(3);
+
+            Object evaluatedValue = MetaPredicate.PredicateFeatures.processAdvancedFeatures(valueExpr, currentNode);
+            if(evaluatedValue.toString().startsWith("$")) {
+                evaluatedValue = currentNode;
+            }
+            String strValue = evaluatedValue != null ? evaluatedValue.toString() : "";
+
+            if (strValue.startsWith("\"") && strValue.endsWith("\"") && strValue.length() >= 2) {
+                strValue = strValue.substring(1, strValue.length() - 1);
+            }
+
+            System.out.println("EvaluatedValue: " + strValue);
+            int flagBits = 0;
+            if (flags != null) {
+                if (flags.contains("i")) flagBits |= Pattern.CASE_INSENSITIVE;
+            }
+            boolean matches = false;
+            if (!strValue.isEmpty()) {
+                matches = Pattern.compile(regex, flagBits).matcher(strValue).find();
+            }
+            if (matches) {
+                filteredResults.add(TraversalProperties.getPath(currentNode));
+            }
+        }
+    }
+
     public static List<String> evaluateFinalResults(String jsonPathExpression, Object root) throws Exception {
         Object currentRoot = root;
         String replaceExpression = "";
@@ -193,11 +269,11 @@ public class PreProcessing {
         List<String> filteredResults = new ArrayList<>(List.of());
         String remainingString = "";
 
-
         if (!Document.hasAdvancedFeatures(jsonPathExpression)) {
             filteredResults = JsonPath.using(config).parse(root).read(jsonPathExpression);
 
-        } else {
+        }
+        else {
             boundaries = getAdvancedPredicateBoundaries(jsonPathExpression);
             Queue<String> pathQueue = new LinkedList<>();
             for (int i = 0; i < boundaries.size(); i++) {
@@ -205,54 +281,105 @@ public class PreProcessing {
                 List<String> getPath = new ArrayList<>();
                 if(i==0) {
                     getPath = getPathsBeforeFiltering(getPathSubString, root);
+                    filteredResults=getPath;
                 } else {
                     for(String path : filteredResults) {
                         Object node = JsonPath.parse(root).read(path);
                         if(node instanceof  TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
-                            continue;
+                            if(FunctionHandler.hasTypeFunction(boundaries.get(i).expression)) {
+                                getPath.add(path);
+                            } else {
+                                continue;
+                            }
                         } else {
                             getPath.add(path);
                         }
                     }
                 }
-                filteredResults = new ArrayList<>(List.of());
-                List<String> finalPaths = expandPaths(root, getPath);
-                for (String path : finalPaths) {
-                    pathQueue.add(path);
+
+                List<String> parentResults = new ArrayList<>(List.of());
+                if(boundaries.get(i).expression == "^") {
+                    if(i+1<boundaries.size()) {
+                        remainingString = result.substring(boundaries.get(i).end, boundaries.get(i + 1).start);
+                    } else {
+                        remainingString = result.substring(boundaries.get(i).end,result.length());
+                    }
+                    for(String path : filteredResults) {
+                        Object parentNode = TraversalProperties.getParent(JsonPath.using(Configuration.builder().build()).parse(root).read(path));
+                        parentResults.add(TraversalProperties.getPath(parentNode));
+                    }
+                    filteredResults = new ArrayList<>();
+                    applyIntermediatePath(root,parentResults, remainingString, filteredResults);
+                } else if(boundaries.get(i).expression == "~") {
+                    List<String> propertyResults = new ArrayList<>();
+                    if(i+1<boundaries.size()) {
+                        remainingString = result.substring(boundaries.get(i).end, boundaries.get(i + 1).start);
+                    } else {
+                        remainingString = result.substring(boundaries.get(i).end,result.length());
+                    }
+                    for(String path : filteredResults) {
+                        Object currentNode = JsonPath.parse(root).read(path);
+                        propertyResults.add((String) Document.getMetaData(currentNode,NodeMetaData.PROPERTY));
+
+                    }
+                    filteredResults = new ArrayList<>();
+                    applyIntermediatePath(root,propertyResults, remainingString, filteredResults);
                 }
 
-                while (!pathQueue.isEmpty()) {
-                    String currentPath = pathQueue.poll();
-                    Object node = JsonPath.parse(root).read(currentPath);
-                    Object parentNode = TraversalProperties.getParent(node);
-                    jsonPathExpression = result.replace(getPathSubString, currentPath);
-                    if (i + 1 < boundaries.size()) {
-                        int findIndexPredicate = jsonPathExpression.indexOf(boundaries.get(i+1).expression);
-                        replaceExpression = jsonPathExpression.substring(0, findIndexPredicate-1);
-                        remainingString = result.substring(boundaries.get(i).end + 1, boundaries.get(i + 1).start).trim();
-                    } else {
-                        replaceExpression = jsonPathExpression.substring(0, jsonPathExpression.length());
-                        remainingString = result.substring(boundaries.get(i).end + 1, result.length());
+                else{
+                    filteredResults = new ArrayList<>(List.of());
+
+                    List<String> finalPaths = expandPaths(getPathSubString,root, getPath);
+                    for (String path : finalPaths) {
+                        pathQueue.add(path);
                     }
 
-                    try {
-                        if (node instanceof TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
-                            List<String> primitiveResults = handlePrimitives(node, boundaries.get(i).expression);
-                            applyIntermediatePath(primitiveResults,remainingString,filteredResults);
+                    while (!pathQueue.isEmpty()) {
+                        String currentPath = pathQueue.poll();
+                        Object node = JsonPath.parse(root).read(currentPath);
+                        Object parentNode = TraversalProperties.getParent(node);
+                        jsonPathExpression = result.replace(getPathSubString, currentPath);
+                        if (i + 1 < boundaries.size()) {
+                            System.out.println(boundaries.get(i + 1).expression);
 
-                        } else if (node instanceof List && parentNode instanceof Map && expandedArray.contains(currentPath)) {
-                            List<String> arrayResults = handleArrays(node, boundaries.get(i).expression);
-                            applyIntermediatePath(arrayResults,remainingString,filteredResults);
-
+                            int findIndexPredicate = jsonPathExpression.indexOf(boundaries.get(i + 1).expression);
+                            System.out.println(findIndexPredicate);
+                            if (FunctionHandler.hasTypeFunction(boundaries.get(i + 1).expression) || boundaries.get(i + 1).expression == "^" || boundaries.get(i+1).expression == "~") {
+                                replaceExpression = jsonPathExpression.substring(0, findIndexPredicate);
+                            } else {
+                                replaceExpression = jsonPathExpression.substring(0, findIndexPredicate - 1);
+                            }
+                            remainingString = result.substring(boundaries.get(i).end + 1, boundaries.get(i + 1).start).trim();
                         } else {
-                            //replaceExpression = replaceExpression.replace(pathBeforeExpansion, currentPath);
-                            Predicate predicate = new MetaPredicate.PredicateFeatures(replaceExpression, currentRoot);
-                            replaceExpression = replaceExpression.replace(boundaries.get(i).expression, "?");
-
-                            filteredResults.addAll(JsonPath.using(config).parse(currentRoot).read(replaceExpression, predicate));
+                            replaceExpression = jsonPathExpression.substring(0, jsonPathExpression.length());
+                            remainingString = result.substring(boundaries.get(i).end + 1, result.length());
                         }
-                    } catch (Exception e) {
-                        System.out.println("Processing failed for path: " + currentPath + " -> " + e.getMessage());
+
+                        try {
+                            if (FunctionHandler.hasTypeFunction(replaceExpression)) {
+                                List<String> functionResults = FunctionHandler.processFunctions(replaceExpression, root);
+                                applyIntermediatePath(root,functionResults,remainingString,filteredResults);
+
+                            }else if(replaceExpression.contains(".match")) {
+                                handleMatchFunction(replaceExpression, node, filteredResults);
+
+                            }else if (node instanceof TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
+                                List<String> primitiveResults = handlePrimitives(node, boundaries.get(i).expression);
+                                applyIntermediatePath(root, primitiveResults, remainingString, filteredResults);
+                            } else if (node instanceof List && parentNode instanceof Map && expandedArray.contains(currentPath)) {
+                                List<String> arrayResults = handleArrays(node, boundaries.get(i).expression);
+                                applyIntermediatePath(root,arrayResults, remainingString, filteredResults);
+
+                            } else {
+                                //replaceExpression = replaceExpression.replace(pathBeforeExpansion, currentPath);
+                                Predicate predicate = new MetaPredicate.PredicateFeatures(replaceExpression, currentRoot);
+                                replaceExpression = replaceExpression.replace(boundaries.get(i).expression, "?");
+
+                                filteredResults.addAll(JsonPath.using(config).parse(currentRoot).read(replaceExpression, predicate));
+                            }
+                        } catch (Exception e) {
+                            System.out.println("Processing failed for path: " + currentPath + " -> " + e.getMessage());
+                        }
                     }
                 }
             }
