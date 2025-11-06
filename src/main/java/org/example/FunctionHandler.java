@@ -72,7 +72,6 @@ public class FunctionHandler {
                 break;
             }
         }
-
         if(advancedFunction == null)
         {
             return finalResults;

@@ -136,4 +136,12 @@ public class TraversalProperties {
 //        }
 //        return value;
 //    }
+
+    public static void clearTraversalMaps() {
+        traversalMap.clear();
+        pathMap.clear();
+        instance = null;
+        rootDocument = null;
+    }
+
 }

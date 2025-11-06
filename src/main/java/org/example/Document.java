@@ -98,7 +98,7 @@ public class Document {
 
     public static boolean hasAdvancedFeatures(String givenPath) {
         String[] unsupportedFeatures = {
-                "@",
+                "@.",
                 "@.length",
                 "@property",
                 "@path",
@@ -116,6 +116,7 @@ public class Document {
         }
         return false;
     }
+
     public static boolean hasOperators(String expression) {
         String [] operators = {
                 "+",
@@ -135,6 +136,37 @@ public class Document {
             }
         }
         return false;
+    }
+
+    public static boolean hasStringMethods(String expression) {
+        String [] stringMethods = {
+                "charAt()",
+                "codePointAt()",
+                "concat()",
+                "endsWith()",
+                "includes()",
+                "indexOf()",
+                "lastIndexOf()",
+                "match()",
+                "replace()",
+                "replaceAll()",
+                "split()",
+                "startsWith()",
+                "substring()",
+                "toLowerCase()",
+                "toString()",
+                "toUpperCase()",
+                "trim()",
+                "valueOf()"
+
+        };
+        for(String strMethod : stringMethods) {
+            if(expression.contains(strMethod)){
+                return true;
+            }
+        }
+        return false;
+
     }
 
 }

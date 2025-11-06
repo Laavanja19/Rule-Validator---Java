@@ -215,7 +215,7 @@ public class MetaPredicate {
 
             if (expression.matches(pathsOnBothSides)) {
                 System.out.println("Skipped substitution since both sides are JSONPaths : " + expression);
-                Pattern pattern = Pattern.compile("(\\$+(?:\\.?[A-Za-z0-9_\\[\\]'\".]+)+)\\s*(===|!==|==|!=|>=|<=|>|<)\\s*(\\$+(?:\\.?[A-Za-z0-9_\\[\\]'\".]+)+)");
+                Pattern pattern = Pattern.compile("(\\$+(?:\\.?[A-Za-z0-9_\\$\\[\\]'\".]+)+)\\s*(===|!==|==|!=|>=|<=|>|<)\\s*(\\$+(?:\\.?[A-Za-z0-9_\\$\\[\\]'\".]+)+)");
                 Matcher matcher = pattern.matcher(expression);
 
                 if (matcher.find()) {
@@ -237,7 +237,15 @@ public class MetaPredicate {
                 }
                 return expression;
             }
-            Pattern pattern = Pattern.compile("\\$+(?:\\.?[a-zA-Z0-9_\\[\\]'\".]+)+");
+
+
+            //Pattern pattern = Pattern.compile("\\$+(?:\\.?[a-zA-Z0-9_\\$\\[\\]'\".]+)+");
+
+            Pattern pattern = Pattern.compile("\\$(?:\\.[a-zA-Z0-9_\\$]+|\\[[^\\]]+\\])+");
+
+            //Pattern pattern = Pattern.compile("(?<![\\.\\]])\\$+(?:\\.?[a-zA-Z0-9_\\[\\]'{}/\".]+)+");
+            //Pattern pattern = Pattern.compile("(?<![\\w\\.\\]])\\$+(?:\\.?[a-zA-Z0-9_\\[\\]'{}/\".]+)+");
+
             Matcher matcher = pattern.matcher(expression);
 
             StringBuffer sb = new StringBuffer();
@@ -288,15 +296,87 @@ public class MetaPredicate {
             }
             matcher.appendTail(sb);
             expression = sb.toString();
+            if(Document.hasStringMethods(expression)) {
+                expression = handleStringFunctions(expression);
+            }
+            return expression;
+        }
+
+        public static String handleStringFunctions(String expression) {
+            Pattern fnPattern = Pattern.compile("\"([^\"]+)\"\\.(\\w+)\\(([^)]*)\\)");
+            String previousExpression;
+
+            do {
+                previousExpression = expression;
+                Matcher matcher = fnPattern.matcher(expression);
+                StringBuffer sb = new StringBuffer();
+
+                while (matcher.find()) {
+                    String base = matcher.group(1);
+                    String fnName = matcher.group(2);
+                    String argument = matcher.group(3).trim();
+                    System.out.println("ArgsRaw: " + argument);
+
+                    String result;
+                    try {
+                        String arg = argument.replaceAll("^'|'$", "");
+                        System.out.println("Argument: " + arg);
+                        switch (fnName) {
+                            case "charAt":
+                                result = String.valueOf(base.charAt(Integer.parseInt(arg)));
+                                break;
+                            case "codePointAt":
+                                result = String.valueOf(base.codePointAt(Integer.parseInt(arg)));
+                                break;
+                            case "concat":
+                                result = String.valueOf(base.indexOf(arg));
+                                break;
+                            case "endsWith":
+                                result = String.valueOf(base.endsWith(arg));
+                                break;
+                            case "includes":
+                                result = String.valueOf(base.contains(arg));
+                                break;
+                            case "indexOf":
+                                result = String.valueOf(base.indexOf(arg));
+                                break;
+                            case "lastIndexOf":
+                                result = String.valueOf(base.lastIndexOf(arg));
+                                break;
+
+
+                            case "startsWith":
+                                result = String.valueOf(base.startsWith(arg));
+                                break;
+
+                            case "toLowerCase":
+                                result = "\"" + base.toLowerCase() + "\"";
+                                break;
+                            case "toUpperCase":
+                                result = "\"" + base.toUpperCase() + "\"";
+                                break;
+                            default:
+                                result = "\"" + base + "\"";
+                                break;
+                        }
+                    } catch (Exception e) {
+                        result = "\"" + base + "\"";
+                    }
+
+                    matcher.appendReplacement(sb, result);
+                }
+
+
+                matcher.appendTail(sb);
+                expression = sb.toString();
+            } while(!previousExpression.equals(expression));
             return expression;
         }
 
 
 
 
-
-
-            //Using Jexl Evaluator
+        //Using Jexl Evaluator
         public static Object evaluatedResulting(String reducedExpression,Object currentNode) {
             JexlEngine jexl  = new JexlBuilder().create();
             JexlContext context = new MapContext();

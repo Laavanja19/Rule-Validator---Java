@@ -69,19 +69,18 @@ public class PreProcessing {
     public static List<String> getPathsBeforeFiltering(String jsonPathExpression, Object root) {
         List<String> paths = List.of();
         List<String> filteredPaths = new ArrayList<>(List.of());
-        if(jsonPathExpression.equals("$..")) {
-            paths = JsonPath.using(config).parse(root).read("$..*");
-        } else {
-            paths = JsonPath.using(config).parse(root).read(jsonPathExpression);
+        if (jsonPathExpression.matches(".*\\.\\.$")) {
+            jsonPathExpression = jsonPathExpression.replaceAll("\\.\\.$", "..*");
         }
+        paths = JsonPath.using(config).parse(root).read(jsonPathExpression);
 
         for (String path : paths) {
             Object node = JsonPath.parse(root).read(path);
-            if (node instanceof TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
-                continue;
-            } else {
+//            if (node instanceof TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
+//                continue;
+//            } else {
                 filteredPaths.add(path);
-            }
+            //}
 
         }
         Gson gson = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
@@ -92,23 +91,36 @@ public class PreProcessing {
     public static List<String> expandPaths(String jsonPathExpression,Object root, List<String> paths) {
         expanded = new ArrayList<>();
         expandedArray = new ArrayList<>();
+        List<String> removeDuplicatesInArray = new ArrayList<>();
         for (Object pathObj : paths) {
             String path = (String) pathObj;
 
             Object node = JsonPath.parse(root).read(path);
-            if(jsonPathExpression.equals("$..*")) {
-                expanded.add(path);
+            if(jsonPathExpression.endsWith("..*") || jsonPathExpression.endsWith("..")) {
+                if(!removeDuplicatesInArray.contains(path)) {
+                    expanded.add(path);
+                    removeDuplicatesInArray.add(path);
+                    System.out.println("Expanded Path: " + path);
+                }
+
                 if (node instanceof Map<?, ?> mapNode) {
                     for (Map.Entry<?, ?> entry : mapNode.entrySet()) {
                         Object key = entry.getKey();
                         Object value = entry.getValue();
                         String childPath = path + "['" + key + "']";
-                        expanded.add(childPath);
+                        if(!removeDuplicatesInArray.contains(childPath)) {
+                            expanded.add(childPath);
+                            removeDuplicatesInArray.add(childPath);
+                        }
                         expandedArray.add(childPath);
                         System.out.println("Expanded Path : " + childPath);
                     }
                 } else {
-                    expanded.add(path);
+                    if(!removeDuplicatesInArray.contains(path)) {
+                        expanded.add(path);
+                        removeDuplicatesInArray.add(path);
+                        System.out.println("Expanded Path :" + path);
+                    }
                 }
             } else {
                 if (node instanceof Map<?, ?> mapNode) {
@@ -116,12 +128,19 @@ public class PreProcessing {
                         Object key = entry.getKey();
                         Object value = entry.getValue();
                         String childPath = path + "['" + key + "']";
-                        expanded.add(childPath);
+                        if(!removeDuplicatesInArray.contains(childPath)) {
+                            expanded.add(childPath);
+                            removeDuplicatesInArray.add(childPath);
+                        }
                         expandedArray.add(childPath);
                         System.out.println("Expanded Path : " + childPath);
                     }
                 } else {
-                    expanded.add(path);
+                    if(!removeDuplicatesInArray.contains(path)) {
+                        expanded.add(path);
+                        removeDuplicatesInArray.add(path);
+                        System.out.println("Expanded Path :" + path);
+                    }
                 }
             }
         }
@@ -205,7 +224,7 @@ public class PreProcessing {
                     List<String> midPaths = JsonPath.using(config).parse(midNode).read(normalizedPath);
 
                     for (String subPath : midPaths) {
-                        String combined = combinePathsOfIntermediateReslults(path, subPath);
+                        String combined = combinePathsOfIntermediateResults(path, subPath);
                         filteredResults.add(combined);
                     }
                 }
@@ -219,7 +238,7 @@ public class PreProcessing {
         return filteredResults;
     }
 
-    public static String combinePathsOfIntermediateReslults(String base, String relative) {
+    public static String combinePathsOfIntermediateResults(String base, String relative) {
         String cleaned = relative.replaceFirst("^\\$\\.?","");
         if (base.endsWith("]")) {
             return base  + cleaned;
@@ -269,7 +288,7 @@ public class PreProcessing {
         List<String> filteredResults = new ArrayList<>(List.of());
         String remainingString = "";
 
-        if (!Document.hasAdvancedFeatures(jsonPathExpression)) {
+        if (!Document.hasAdvancedFeatures(jsonPathExpression) && !FunctionHandler.hasTypeFunction(jsonPathExpression)) {
             filteredResults = JsonPath.using(config).parse(root).read(jsonPathExpression);
 
         }
@@ -284,16 +303,16 @@ public class PreProcessing {
                     filteredResults=getPath;
                 } else {
                     for(String path : filteredResults) {
-                        Object node = JsonPath.parse(root).read(path);
-                        if(node instanceof  TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
-                            if(FunctionHandler.hasTypeFunction(boundaries.get(i).expression)) {
-                                getPath.add(path);
-                            } else {
-                                continue;
-                            }
-                        } else {
+//                        Object node = JsonPath.parse(root).read(path);
+//                        if(node instanceof  TraversalProperties.StringWrapper || node instanceof TraversalProperties.NumberWrapper || node instanceof TraversalProperties.BooleanWrapper) {
+//                            if(FunctionHandler.hasTypeFunction(boundaries.get(i).expression)) {
+//                                getPath.add(path);
+//                            } else {
+//                                continue;
+//                            }
+//                        } else {
                             getPath.add(path);
-                        }
+                       // }
                     }
                 }
 
@@ -319,7 +338,7 @@ public class PreProcessing {
                     }
                     for(String path : filteredResults) {
                         Object currentNode = JsonPath.parse(root).read(path);
-                        propertyResults.add((String) Document.getMetaData(currentNode,NodeMetaData.PROPERTY));
+                        propertyResults.add(TraversalProperties.getPath(currentNode));
 
                     }
                     filteredResults = new ArrayList<>();
@@ -343,16 +362,38 @@ public class PreProcessing {
                             System.out.println(boundaries.get(i + 1).expression);
 
                             int findIndexPredicate = jsonPathExpression.indexOf(boundaries.get(i + 1).expression);
+                            remainingString = result.substring(boundaries.get(i).end + 1, boundaries.get(i + 1).start).trim();
+
                             System.out.println(findIndexPredicate);
                             if (FunctionHandler.hasTypeFunction(boundaries.get(i + 1).expression) || boundaries.get(i + 1).expression == "^" || boundaries.get(i+1).expression == "~") {
-                                replaceExpression = jsonPathExpression.substring(0, findIndexPredicate);
+                                int remainingStringIndex = jsonPathExpression.indexOf(remainingString);
+                                if(!remainingString.equals("")) {
+                                    replaceExpression = jsonPathExpression.substring(0, remainingStringIndex);
+                                } else {
+                                    replaceExpression = jsonPathExpression.substring(0,findIndexPredicate);
+                                }
+
                             } else {
-                                replaceExpression = jsonPathExpression.substring(0, findIndexPredicate - 1);
+                                int remainingStringIndex = jsonPathExpression.indexOf(remainingString);
+                                if(!remainingString.equals("")) {
+                                    replaceExpression = jsonPathExpression.substring(0, remainingStringIndex);
+                                } else {
+                                    replaceExpression = jsonPathExpression.substring(0,findIndexPredicate-1);
+                                }
                             }
-                            remainingString = result.substring(boundaries.get(i).end + 1, boundaries.get(i + 1).start).trim();
+
                         } else {
-                            replaceExpression = jsonPathExpression.substring(0, jsonPathExpression.length());
-                            remainingString = result.substring(boundaries.get(i).end + 1, result.length());
+                            System.out.println("JSONPath Expression : " + jsonPathExpression);
+                            System.out.println("Boundaries: " + boundaries.get(i).end + 1 + "Result Length: " + result.length());
+                            remainingString = result.substring(boundaries.get(i).end + 1, result.length()).trim();
+                            System.out.println("Remaining String:" + remainingString);
+                            int remainingStringIndex = jsonPathExpression.indexOf(remainingString);
+                            if(!remainingString.equals("")) {
+                                replaceExpression = jsonPathExpression.substring(0, remainingStringIndex);
+                            } else {
+                                replaceExpression = jsonPathExpression.substring(0,jsonPathExpression.length());
+                            }
+
                         }
 
                         try {
@@ -374,8 +415,12 @@ public class PreProcessing {
                                 //replaceExpression = replaceExpression.replace(pathBeforeExpansion, currentPath);
                                 Predicate predicate = new MetaPredicate.PredicateFeatures(replaceExpression, currentRoot);
                                 replaceExpression = replaceExpression.replace(boundaries.get(i).expression, "?");
+                                System.out.println("Replace Expression :" + replaceExpression);
+                                int predicateIndex = replaceExpression.indexOf("?");
+                                replaceExpression = replaceExpression.substring(0,predicateIndex+2);
 
-                                filteredResults.addAll(JsonPath.using(config).parse(currentRoot).read(replaceExpression, predicate));
+                                List<String> predicateResults = JsonPath.using(config).parse(currentRoot).read(replaceExpression, predicate);
+                                applyIntermediatePath(root,predicateResults,remainingString,filteredResults);
                             }
                         } catch (Exception e) {
                             System.out.println("Processing failed for path: " + currentPath + " -> " + e.getMessage());
